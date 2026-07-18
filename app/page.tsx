@@ -12,6 +12,12 @@ type Evidence = {
   unit: string;
   points: string[];
 };
+type Iteration = {
+  run: number;
+  evidenceIds: string[];
+  confidence: number;
+  conclusion: string;
+};
 
 const defaultQuestion = "Should cities replace downtown parking with public green space?";
 
@@ -45,18 +51,26 @@ function createEvidence(question: string): Evidence[] {
   ];
 }
 
+function conclusionFor(question: string, support: number, contradict: number, confidence: number) {
+  const topic = question.replace(/[?.!]+$/, "");
+  if (support >= contradict + 2) return `The available evidence leans toward “yes” on whether ${topic.toLowerCase()}, with ${confidence}% confidence—but the conclusion is unusually dependent on supportive inputs.`;
+  if (contradict >= support + 2) return `The available evidence advises against a confident “yes” on whether ${topic.toLowerCase()}. Material counterevidence lowers confidence to ${confidence}%.`;
+  return `The evidence supports a conditional answer on whether ${topic.toLowerCase()}. Benefits appear plausible, but trade-offs keep confidence at ${confidence}%.`;
+}
+
 export default function Home() {
   const [question, setQuestion] = useState(defaultQuestion);
   const [activeQuestion, setActiveQuestion] = useState("");
-  const [stage, setStage] = useState<"prompt" | "agents" | "world" | "evidenceLab">("prompt");
+  const [stage, setStage] = useState<"prompt" | "agents" | "world" | "evidenceLab" | "conclusions">("prompt");
   const [selected, setSelected] = useState<Evidence | null>(null);
   const [visited, setVisited] = useState<string[]>([]);
   const [doorOpen, setDoorOpen] = useState(false);
   const [doorUnlocked, setDoorUnlocked] = useState(false);
   const [agentStep, setAgentStep] = useState(0);
   const [enabledEvidence, setEnabledEvidence] = useState<string[]>([]);
-  const [run, setRun] = useState<1 | 2>(1);
+  const [run, setRun] = useState(1);
   const [firstConfidence, setFirstConfidence] = useState(62);
+  const [iterations, setIterations] = useState<Iteration[]>([]);
   const evidence = useMemo(() => createEvidence(activeQuestion || question), [activeQuestion, question]);
   const supportVisited = visited.filter((id) => id.startsWith("s")).length;
   const contradictVisited = visited.filter((id) => id.startsWith("c")).length;
@@ -94,6 +108,7 @@ export default function Home() {
     setAgentStep(0);
     setRun(1);
     setEnabledEvidence([]);
+    setIterations([]);
     setStage("agents");
   }
 
@@ -106,6 +121,14 @@ export default function Home() {
   function enterEvidenceLab() {
     setFirstConfidence(confidence);
     setEnabledEvidence(evidence.map((item) => item.id));
+    if (iterations.length === 0) {
+      setIterations([{
+        run: 1,
+        evidenceIds: evidence.map((item) => item.id),
+        confidence,
+        conclusion: conclusionFor(activeQuestion, 3, 3, confidence),
+      }]);
+    }
     setStage("evidenceLab");
   }
 
@@ -116,7 +139,17 @@ export default function Home() {
   }
 
   function rerun() {
-    setRun(2);
+    const nextRun = iterations.length + 1;
+    const chosenSupport = evidence.filter((item) => item.side === "support" && enabledEvidence.includes(item.id)).length;
+    const chosenContradict = evidence.filter((item) => item.side === "contradict" && enabledEvidence.includes(item.id)).length;
+    const nextConfidence = Math.max(22, Math.min(91, 50 + chosenSupport * 11 - chosenContradict * 9));
+    setIterations((current) => [...current, {
+      run: nextRun,
+      evidenceIds: [...enabledEvidence],
+      confidence: nextConfidence,
+      conclusion: conclusionFor(activeQuestion, chosenSupport, chosenContradict, nextConfidence),
+    }]);
+    setRun(nextRun);
     setVisited([]);
     setSelected(null);
     setDoorOpen(true);
@@ -156,7 +189,7 @@ export default function Home() {
     return (
       <main className="agent-stage">
         <section>
-          <p className="kicker">{run === 1 ? "AGENTS AT WORK" : "REASONING RUN 02"}</p>
+          <p className="kicker">{run === 1 ? "AGENTS AT WORK" : `REASONING RUN ${String(run).padStart(2, "0")}`}</p>
           <h1>{run === 1 ? "Constructing your expedition" : "Rebuilding from your choices"}</h1>
           <blockquote>“{activeQuestion}”</blockquote>
           <div className="agent-orbit">
@@ -178,7 +211,7 @@ export default function Home() {
         <header className="lab-header">
           <div className="brand"><b>R</b><span>AI REASONING LAB<small>INSIDE THE AGENT</small></span></div>
           <div className="question-title"><small>SAME QUESTION · NEW CONTROL</small><strong>{activeQuestion}</strong></div>
-          <button className="new-question" onClick={() => setStage("prompt")}>＋ New question</button>
+          <div className="lab-actions"><button onClick={() => setStage("conclusions")} disabled={!iterations.length}>◎ Conclusions</button><button onClick={() => setStage("prompt")}>＋ New question</button></div>
         </header>
         <section className="lab-intro">
           <p className="kicker">ACT II · THE EVIDENCE ROOM</p>
@@ -218,7 +251,59 @@ export default function Home() {
         </section>
         <footer className="rerun-bar">
           <div><small>WHAT YOU ARE TESTING</small><strong>How does changing the agent’s evidence change its apparent reasoning?</strong></div>
-          <button onClick={rerun} disabled={enabledEvidence.length === 0}>Rerun this question <span>→</span></button>
+          <div className="rerun-actions"><button className="history-button" onClick={() => setStage("conclusions")}>View reasoning history</button><button onClick={rerun} disabled={enabledEvidence.length === 0}>Rerun this question <span>→</span></button></div>
+        </footer>
+      </main>
+    );
+  }
+
+  if (stage === "conclusions") {
+    const maxConfidence = Math.max(...iterations.map((item) => item.confidence), 1);
+    return (
+      <main className="conclusion-room">
+        <header className="lab-header">
+          <div className="brand"><b>R</b><span>AI REASONING LAB<small>REASONING HISTORY</small></span></div>
+          <div className="question-title"><small>QUESTION UNDER INVESTIGATION</small><strong>{activeQuestion}</strong></div>
+          <div className="lab-actions"><button onClick={() => setStage("evidenceLab")}>◈ Evidence room</button><button onClick={() => setStage("prompt")}>＋ New question</button></div>
+        </header>
+        <section className="history-intro">
+          <p className="kicker">FINAL WINDOW · EVERY ITERATION</p>
+          <h1>Same question.<br/><em>Different evidence, different reasoning.</em></h1>
+          <p>Each column is a world you created. Follow the line to see how the agent’s confidence and conclusion moved when information entered or left its context.</p>
+        </section>
+        <section className="iteration-map">
+          <div className="confidence-axis"><span>90%</span><span>70%</span><span>50%</span><span>30%</span></div>
+          <div className="iteration-track">
+            {iterations.map((iteration, index) => {
+              const included = evidence.filter((item) => iteration.evidenceIds.includes(item.id));
+              const excluded = evidence.filter((item) => !iteration.evidenceIds.includes(item.id));
+              const supports = included.filter((item) => item.side === "support").length;
+              const contradictions = included.filter((item) => item.side === "contradict").length;
+              return (
+                <article className="iteration" key={`${iteration.run}-${index}`}>
+                  <div className="iteration-marker" style={{bottom:`${Math.max(8, iteration.confidence / maxConfidence * 72)}%`}}>
+                    <i/><b>{iteration.confidence}%</b>
+                  </div>
+                  <div className="iteration-card">
+                    <div className="iteration-heading"><small>ITERATION {String(iteration.run).padStart(2,"0")}</small><span>{iteration.evidenceIds.length}/6 signals</span></div>
+                    <h2>{iteration.run === 1 ? "Agent’s original world" : `Your evidence world ${iteration.run - 1}`}</h2>
+                    <p className="agent-conclusion">{iteration.conclusion}</p>
+                    <div className="evidence-balance"><i style={{width:`${iteration.evidenceIds.length ? supports / iteration.evidenceIds.length * 100 : 50}%`}}/><span>{supports} support</span><span>{contradictions} contradict</span></div>
+                    <div className="context-list">
+                      <h3>Agent context</h3>
+                      {included.map((item) => <span className={item.side} key={item.id}>＋ {item.title}</span>)}
+                      {excluded.map((item) => <span className="removed" key={item.id}>− {item.title}</span>)}
+                    </div>
+                    {index > 0 && <div className="reason-shift"><small>WHY IT CHANGED</small><p>{iteration.confidence > iterations[index-1].confidence ? "This run excluded proportionally more contradiction, so the agent encountered less resistance to the claim." : iteration.confidence < iterations[index-1].confidence ? "This run gave counterevidence more influence, weakening the path toward a confident yes." : "The evidence balance changed, but its positive and negative influence remained evenly matched."}</p></div>}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+        <footer className="history-footer">
+          <div><small>THE INTUITION</small><strong>The agent did not “change its mind.” You changed the world it could see.</strong></div>
+          <div><button onClick={() => setStage("evidenceLab")}>Change evidence again</button><button className="primary-history" onClick={() => setStage("world")}>Return to latest world →</button></div>
         </footer>
       </main>
     );
@@ -229,7 +314,7 @@ export default function Home() {
       <header className="hud">
         <div className="brand"><b>R</b><span>AI REASONING LAB<small>LIVE EXPEDITION</small></span></div>
         <div className="question-title"><small>YOUR QUESTION</small><strong>{activeQuestion}</strong></div>
-        <button className="new-question" onClick={() => setStage("prompt")}>＋ New question</button>
+        <div className="lab-actions">{run > 1 && <button onClick={() => setStage("evidenceLab")}>◈ Evidence</button>} {iterations.length > 0 && <button onClick={() => setStage("conclusions")}>◎ Conclusions</button>}<button onClick={() => setStage("prompt")}>＋ New question</button></div>
       </header>
 
       <section className="world3d" aria-label="Three-dimensional evidence landscape">
@@ -283,10 +368,10 @@ export default function Home() {
         )}
         {run === 2 && (
           <div className="rerun-comparison">
-            <small>REASONING RUN 02</small>
+            <small>REASONING RUN {String(run).padStart(2, "0")}</small>
             <span>Original world <b>{firstConfidence}%</b></span><i>→</i><span>Your world <b>{confidence}%</b></span>
             <p>{confidence > firstConfidence ? "Removing counterevidence made the conclusion appear more certain." : confidence < firstConfidence ? "The evidence you kept made the conclusion less certain." : "Different evidence can still produce the same confidence—with different reasons."}</p>
-            <button onClick={() => setStage("evidenceLab")}>Adjust evidence again</button>
+            <div className="comparison-actions"><button onClick={() => setStage("evidenceLab")}>Adjust evidence again</button><button onClick={() => setStage("conclusions")}>View every conclusion</button></div>
           </div>
         )}
       </section>
