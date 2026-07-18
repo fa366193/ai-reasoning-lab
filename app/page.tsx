@@ -258,7 +258,6 @@ export default function Home() {
   }
 
   if (stage === "conclusions") {
-    const maxConfidence = Math.max(...iterations.map((item) => item.confidence), 1);
     return (
       <main className="conclusion-room">
         <header className="lab-header">
@@ -281,7 +280,7 @@ export default function Home() {
               const contradictions = included.filter((item) => item.side === "contradict").length;
               return (
                 <article className="iteration" key={`${iteration.run}-${index}`}>
-                  <div className="iteration-marker" style={{bottom:`${Math.max(8, iteration.confidence / maxConfidence * 72)}%`}}>
+                  <div className="iteration-marker">
                     <i/><b>{iteration.confidence}%</b>
                   </div>
                   <div className="iteration-card">
