@@ -66,14 +66,18 @@ button { font: inherit; }
 .runes i.lit { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 12px var(--gold); }
 .runes i.danger-lit { background: var(--danger); border-color: var(--danger); box-shadow: 0 0 12px var(--danger); }
 .hud-actions { justify-self: end; display: flex; gap: 9px; }
-.hud-actions button {
+.hud-actions button, .hud-actions a {
   width: 34px;
   height: 34px;
+  display: grid;
+  place-items: center;
   color: var(--cream);
   border: 1px solid #506c68;
   border-radius: 50%;
   background: rgba(255,255,255,.04);
   cursor: pointer;
+  text-decoration: none;
+  font: 700 9px Arial, sans-serif;
 }
 
 .world { position: relative; overflow: hidden; isolation: isolate; background: linear-gradient(#7fbdbb 0%, #b3d0b2 59%, #718d63 60%); }
@@ -282,13 +286,20 @@ kbd { min-width: 22px; padding: 5px; text-align: center; color: var(--cream); ba
 .opening-screen blockquote { max-width: 540px; margin: 28px 0; color: #a9bfba; font: italic 17px/1.5 Georgia, serif; }
 .opening-screen button { background: var(--gold); padding: 15px 25px; }
 .opening-screen small { margin-top: 14px; color: #829b96; font: 9px monospace; text-transform: uppercase; letter-spacing: .1em; }
+.opening-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.opening-actions .secondary-action { color: var(--cream); background: transparent; border: 1px solid #667d79; }
+.opening-actions a { color: #9db3af; padding: 12px 8px; font: 700 10px monospace; text-transform: uppercase; letter-spacing: .08em; }
 
-.help-overlay { position: fixed; inset: 0; z-index: 250; display: grid; place-items: center; background: rgba(2,10,14,.78); backdrop-filter: blur(7px); }
+.help-overlay, .demo-overlay { position: fixed; inset: 0; z-index: 250; display: grid; place-items: center; background: rgba(2,10,14,.86); backdrop-filter: blur(10px); }
 .help-overlay > div { position: relative; width: min(480px, 90vw); padding: 36px; background: #10262b; border: 1px solid #597270; }
 .close-help { position: absolute; top: 12px; right: 12px; border: 0; background: transparent; color: white; font-size: 24px; cursor: pointer; }
 .help-overlay p { margin: 0 0 9px; color: var(--gold); font: 700 9px monospace; text-transform: uppercase; letter-spacing: .14em; }
 .help-overlay h2 { margin: 0; font: 400 30px Georgia, serif; }
 .help-overlay li { margin: 12px 0; color: #afc2be; font: 14px/1.45 Georgia, serif; }
+.demo-player { position: relative; width: min(980px, 92vw); padding: 22px; background: #091a20; border: 1px solid #597270; box-shadow: 0 28px 80px rgba(0,0,0,.5); }
+.demo-player > p { margin: 0 0 5px; color: var(--gold); font: 700 9px monospace; text-transform: uppercase; letter-spacing: .14em; }
+.demo-player h2 { margin: 0 0 17px; font: 400 27px Georgia, serif; }
+.demo-player video { display: block; width: 100%; max-height: 70vh; background: black; }
 
 .phase-bias .world { background: linear-gradient(#091521 0%, #172331 58%, #172b29 59%); }
 .phase-bias .sun { opacity: 0; transform: translateY(100px); }

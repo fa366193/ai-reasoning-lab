@@ -44,6 +44,7 @@ export default function Home() {
   const [soundOn, setSoundOn] = useState(true);
   const [started, setStarted] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showDemo, setShowDemo] = useState(false);
   const moveTimer = useRef<ReturnType<typeof window.setInterval> | null>(null);
 
   const move = useCallback(
@@ -178,6 +179,21 @@ export default function Home() {
           <b>{discovered.length + (bridgeBroken ? 1 : 0)} / 4</b>
         </div>
         <div className="hud-actions">
+          <button
+            type="button"
+            onClick={() => setShowDemo(true)}
+            aria-label="Watch narrated demo"
+          >
+            ▶
+          </button>
+          <a
+            href="https://github.com/fa366193/ai-reasoning-lab"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="View AI Reasoning Lab on GitHub"
+          >
+            GH
+          </a>
           <button
             type="button"
             onClick={() => setSoundOn((current) => !current)}
@@ -394,10 +410,50 @@ export default function Home() {
             “A belief can look like a destination—until new evidence changes
             the way there.”
           </blockquote>
-          <button type="button" onClick={() => setStarted(true)}>
-            Begin expedition
-          </button>
+          <div className="opening-actions">
+            <button type="button" onClick={() => setStarted(true)}>
+              Begin expedition
+            </button>
+            <button
+              className="secondary-action"
+              type="button"
+              onClick={() => setShowDemo(true)}
+            >
+              Watch narrated demo
+            </button>
+            <a
+              href="https://github.com/fa366193/ai-reasoning-lab"
+              target="_blank"
+              rel="noreferrer"
+            >
+              View source on GitHub ↗
+            </a>
+          </div>
           <small>Use A / D or the arrow keys to explore</small>
+        </div>
+      )}
+
+      {showDemo && (
+        <div className="demo-overlay" role="dialog" aria-label="Narrated demo">
+          <div className="demo-player">
+            <button
+              className="close-help"
+              type="button"
+              onClick={() => setShowDemo(false)}
+              aria-label="Close demo"
+            >
+              ×
+            </button>
+            <p>Field recording · 01:24</p>
+            <h2>See the reasoning world in motion.</h2>
+            <video controls autoPlay playsInline>
+              <source
+                src="/ai-reasoning-lab-demo.mp4"
+                type="video/mp4"
+              />
+              Your browser does not support embedded video.
+            </video>
+          </div>
         </div>
       )}
 
