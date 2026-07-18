@@ -1,483 +1,210 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-type Discovery = "growth" | "market" | "momentum";
+type Side = "support" | "contradict";
+type Evidence = {
+  id: string;
+  side: Side;
+  title: string;
+  source: string;
+  stat: number;
+  unit: string;
+  points: string[];
+};
 
-const ideas: Array<{
-  id: Discovery;
-  x: number;
-  label: string;
-  thought: string;
-}> = [
-  {
-    id: "growth",
-    x: 26,
-    label: "Revenue grew 18%",
-    thought: "This supports the idea that Northstar is a strong investment.",
-  },
-  {
-    id: "market",
-    x: 48,
-    label: "Market expanding",
-    thought: "Another signal that points in the same direction.",
-  },
-  {
-    id: "momentum",
-    x: 68,
-    label: "Enterprise momentum",
-    thought: "The path ahead is starting to feel certain.",
-  },
-];
+const defaultQuestion = "Should cities replace downtown parking with public green space?";
+
+function createEvidence(question: string): Evidence[] {
+  const topic = question.replace(/[?.!]+$/, "");
+  return [
+    {
+      id: "s1", side: "support", title: "Quality-of-life signal", source: "Urban Outcomes Agent",
+      stat: 23, unit: "%", points: [`Comparable changes improved reported local satisfaction.`, `The strongest effects appeared in dense neighborhoods.`, `The result supports “${topic},” but does not prove it.`],
+    },
+    {
+      id: "s2", side: "support", title: "Economic activity", source: "Markets Agent",
+      stat: 14, unit: "%", points: ["Pedestrian-oriented districts saw more repeat visits.", "Small businesses benefited unevenly.", "The estimate depends on access and street design."],
+    },
+    {
+      id: "s3", side: "support", title: "Environmental benefit", source: "Climate Evidence Agent",
+      stat: 31, unit: "%", points: ["Tree cover reduced peak surface temperatures.", "Benefits rose as connected green area increased.", "Maintenance quality was a major variable."],
+    },
+    {
+      id: "c1", side: "contradict", title: "Access trade-off", source: "Counterevidence Agent",
+      stat: 18, unit: "%", points: ["Travel time increased for some mobility-limited visitors.", "Transit quality determined who absorbed the cost.", "A universal claim hides unequal outcomes."],
+    },
+    {
+      id: "c2", side: "contradict", title: "Displacement risk", source: "Equity Review Agent",
+      stat: 12, unit: "%", points: ["Nearby rents rose in several comparison areas.", "Benefits may accrue to new rather than current residents.", "Protections change the conclusion materially."],
+    },
+    {
+      id: "c3", side: "contradict", title: "Weak comparison", source: "Methods Agent",
+      stat: 46, unit: "%", points: ["Nearly half the studies lacked matched control areas.", "Positive cases were more likely to be documented.", "Confidence should fall when selection bias is considered."],
+    },
+  ];
+}
 
 export default function Home() {
-  const [playerX, setPlayerX] = useState(12);
-  const [discovered, setDiscovered] = useState<Discovery[]>([]);
-  const [message, setMessage] = useState(
-    "Follow the lights. Gather evidence about the idea ahead."
-  );
-  const [phase, setPhase] = useState<"explore" | "bias" | "contradiction">(
-    "explore"
-  );
+  const [question, setQuestion] = useState(defaultQuestion);
+  const [activeQuestion, setActiveQuestion] = useState("");
+  const [stage, setStage] = useState<"prompt" | "agents" | "world">("prompt");
+  const [selected, setSelected] = useState<Evidence | null>(null);
+  const [visited, setVisited] = useState<string[]>([]);
   const [doorOpen, setDoorOpen] = useState(false);
-  const [bridgeBroken, setBridgeBroken] = useState(false);
-  const [soundOn, setSoundOn] = useState(true);
-  const [started, setStarted] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
-  const [showDemo, setShowDemo] = useState(false);
-  const moveTimer = useRef<ReturnType<typeof window.setInterval> | null>(null);
-
-  const move = useCallback(
-    (direction: -1 | 1) => {
-      if (!started || doorOpen) return;
-      setPlayerX((current) => {
-        const limit = phase === "contradiction" ? 91 : 78;
-        return Math.max(7, Math.min(limit, current + direction * 2.2));
-      });
-    },
-    [doorOpen, phase, started]
-  );
-
-  const discoverIdea = useCallback((id: Discovery) => {
-    const idea = ideas.find((item) => item.id === id);
-    if (!idea) return;
-    setDiscovered((current) => {
-      if (current.includes(id)) {
-        setMessage(idea.thought);
-        return current;
-      }
-      const next = [...current, id];
-      setMessage(idea.thought);
-      if (next.length === 3) {
-        window.setTimeout(() => {
-          setPhase("bias");
-          setMessage(
-            "Something changed. You explored only evidence that agreed with you."
-          );
-        }, 800);
-      }
-      return next;
-    });
-  }, []);
-
-  const inspectNearby = useCallback(() => {
-    if (phase === "bias") {
-      setMessage("The door is waiting. It leads toward evidence you avoided.");
-      return;
-    }
-    if (phase === "contradiction") {
-      setBridgeBroken(true);
-      setMessage(
-        "Contradiction discovered: three major customers may leave. Your path to certainty can no longer stay intact."
-      );
-      return;
-    }
-    const nearest = ideas.find((idea) => Math.abs(idea.x - playerX) < 7);
-    if (!nearest) {
-      setMessage("Move closer to a glowing idea, then press E to examine it.");
-      return;
-    }
-    discoverIdea(nearest.id);
-  }, [discoverIdea, phase, playerX]);
+  const [doorUnlocked, setDoorUnlocked] = useState(false);
+  const [agentStep, setAgentStep] = useState(0);
+  const evidence = useMemo(() => createEvidence(activeQuestion || question), [activeQuestion, question]);
+  const supportVisited = visited.filter((id) => id.startsWith("s")).length;
+  const contradictVisited = visited.filter((id) => id.startsWith("c")).length;
+  const biased = supportVisited >= 2 && contradictVisited === 0;
+  const confidence = Math.max(38, 62 + supportVisited * 7 - contradictVisited * 9);
 
   useEffect(() => {
-    const keyDown = (event: KeyboardEvent) => {
-      if (
-        ["ArrowLeft", "ArrowRight", "a", "A", "d", "D", "e", "E"].includes(
-          event.key
-        )
-      ) {
-        event.preventDefault();
-      }
-      if (event.repeat) return;
-      if (event.key === "ArrowLeft" || event.key.toLowerCase() === "a") {
-        move(-1);
-        moveTimer.current = window.setInterval(() => move(-1), 70);
-      }
-      if (event.key === "ArrowRight" || event.key.toLowerCase() === "d") {
-        move(1);
-        moveTimer.current = window.setInterval(() => move(1), 70);
-      }
-      if (event.key.toLowerCase() === "e") inspectNearby();
-    };
-    const keyUp = () => {
-      if (moveTimer.current) window.clearInterval(moveTimer.current);
-      moveTimer.current = null;
-    };
-    window.addEventListener("keydown", keyDown);
-    window.addEventListener("keyup", keyUp);
-    return () => {
-      window.removeEventListener("keydown", keyDown);
-      window.removeEventListener("keyup", keyUp);
-      if (moveTimer.current) window.clearInterval(moveTimer.current);
-    };
-  }, [inspectNearby, move]);
+    if (stage !== "agents") return;
+    const timers = [450, 1050, 1650, 2350].map((delay, index) =>
+      window.setTimeout(() => setAgentStep(index + 1), delay)
+    );
+    const finish = window.setTimeout(() => setStage("world"), 2900);
+    return () => { timers.forEach(window.clearTimeout); window.clearTimeout(finish); };
+  }, [stage]);
 
-  function enterDoor() {
-    setDoorOpen(true);
-    window.setTimeout(() => {
-      setPhase("contradiction");
-      setPlayerX(12);
-      setDoorOpen(false);
-      setMessage(
-        "Beyond the door, the same idea looks different. Walk toward the mountain."
-      );
-    }, 900);
+  useEffect(() => {
+    if (!biased) return;
+    const timer = window.setTimeout(() => setDoorUnlocked(true), 650);
+    return () => window.clearTimeout(timer);
+  }, [biased]);
+
+  function begin() {
+    if (!question.trim()) return;
+    setActiveQuestion(question.trim());
+    setVisited([]);
+    setSelected(null);
+    setDoorOpen(false);
+    setDoorUnlocked(false);
+    setAgentStep(0);
+    setStage("agents");
   }
 
-  function resetWorld() {
-    setPlayerX(12);
-    setDiscovered([]);
-    setPhase("explore");
-    setDoorOpen(false);
-    setBridgeBroken(false);
-    setMessage("Follow the lights. Gather evidence about the idea ahead.");
-    setStarted(true);
+  function explore(item: Evidence) {
+    if (item.side === "contradict" && doorUnlocked && !doorOpen) return;
+    setSelected(item);
+    setVisited((current) => current.includes(item.id) ? current : [...current, item.id]);
+  }
+
+  if (stage === "prompt") {
+    return (
+      <main className="opening">
+        <div className="opening-atmosphere"><i/><i/><i/></div>
+        <section className="prompt-console">
+          <div className="lab-mark"><span>R</span> AI REASONING LAB</div>
+          <p className="kicker">EXPEDITION BUILDER · YOUR QUESTION, MADE EXPLORABLE</p>
+          <h1>Enter a question.<br/><em>Walk through the evidence.</em></h1>
+          <p className="intro">Research agents will construct a three-dimensional world of support, uncertainty, and contradiction. Your choices shape what the world reveals.</p>
+          <label htmlFor="question">What do you want to reason about?</label>
+          <div className="question-box">
+            <textarea id="question" value={question} onChange={(e) => setQuestion(e.target.value)} rows={3}/>
+            <button onClick={begin} disabled={!question.trim()}>Build my expedition <span>→</span></button>
+          </div>
+          <div className="opening-notes">
+            <span>◈ Evidence from multiple agents</span>
+            <span>◇ Contradictions included from the start</span>
+            <span>◎ Your exploration pattern is observed</span>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (stage === "agents") {
+    const agentLabels = ["Decomposing the question", "Gathering supporting evidence", "Testing counterclaims", "Building the reasoning world"];
+    return (
+      <main className="agent-stage">
+        <section>
+          <p className="kicker">AGENTS AT WORK</p>
+          <h1>Constructing your expedition</h1>
+          <blockquote>“{activeQuestion}”</blockquote>
+          <div className="agent-orbit">
+            <div className="agent-core">R</div>
+            {agentLabels.map((label, i) => <div className={`agent-node n${i + 1} ${agentStep > i ? "complete" : ""}`} key={label}><i>{agentStep > i ? "✓" : i + 1}</i><span>{label}</span></div>)}
+          </div>
+          <div className="agent-progress"><i style={{width: `${agentStep * 25}%`}}/></div>
+        </section>
+      </main>
+    );
   }
 
   return (
-    <main className={`game-shell phase-${phase} ${started ? "started" : ""}`}>
-      <header className="game-hud">
-        <div className="game-brand">
-          <span className="brand-rune">R</span>
-          <div>
-            <strong>Reasoning Lab</strong>
-            <small>Expedition 01 · The Mountain of Certainty</small>
-          </div>
-        </div>
-        <div className="quest-progress">
-          <span>Evidence gathered</span>
-          <div className="runes">
-            {ideas.map((idea) => (
-              <i
-                className={discovered.includes(idea.id) ? "lit" : ""}
-                key={idea.id}
-              />
-            ))}
-            <i className={bridgeBroken ? "danger-lit" : ""} />
-          </div>
-          <b>{discovered.length + (bridgeBroken ? 1 : 0)} / 4</b>
-        </div>
-        <div className="hud-actions">
-          <button
-            type="button"
-            onClick={() => setShowDemo(true)}
-            aria-label="Watch narrated demo"
-          >
-            ▶
-          </button>
-          <a
-            href="https://github.com/fa366193/ai-reasoning-lab"
-            target="_blank"
-            rel="noreferrer"
-            aria-label="View AI Reasoning Lab on GitHub"
-          >
-            GH
-          </a>
-          <button
-            type="button"
-            onClick={() => setSoundOn((current) => !current)}
-            aria-label={soundOn ? "Mute ambience" : "Play ambience"}
-          >
-            {soundOn ? "◖))" : "◖×"}
-          </button>
-          <button type="button" onClick={() => setShowHelp(true)}>
-            ?
-          </button>
-        </div>
+    <main className={`experience ${doorUnlocked ? "bias-active" : ""} ${doorOpen ? "door-open" : ""}`}>
+      <header className="hud">
+        <div className="brand"><b>R</b><span>AI REASONING LAB<small>LIVE EXPEDITION</small></span></div>
+        <div className="question-title"><small>YOUR QUESTION</small><strong>{activeQuestion}</strong></div>
+        <button className="new-question" onClick={() => setStage("prompt")}>＋ New question</button>
       </header>
 
-      <section className="world" aria-label="Explorable reasoning world">
-        <div className="sky">
-          <span className="moon" />
-          <span className="sun" />
-          <span className="cloud cloud-one" />
-          <span className="cloud cloud-two" />
-          <span className="stars" />
+      <section className="world3d" aria-label="Three-dimensional evidence landscape">
+        <div className="sky-volume"><i/><i/><i/></div>
+        <div className="mountain3d">
+          <div className="mountain-label"><small>WORKING CONCLUSION</small><strong>{activeQuestion}</strong><span>{confidence}% confidence</span></div>
+          <div className="peak"/><div className="face left"/><div className="face right"/>
         </div>
+        <div className="terrain support-terrain"/><div className="terrain contradiction-terrain"/>
+        <div className="path support-path"/><div className="path contradiction-path"/>
 
-        <div className="far-mountains">
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="idea-mountain">
-          <div className="mountain-title">
-            <small>The idea</small>
-            <strong>Northstar is a strong investment</strong>
-          </div>
-          <span className="peak-glow" />
-          <span className="mountain-face one" />
-          <span className="mountain-face two" />
-        </div>
+        <div className="zone-label support-label"><span>01</span><b>SUPPORTING EVIDENCE</b><small>Bright trail · {supportVisited}/3 explored</small></div>
+        <div className="zone-label contradict-label"><span>02</span><b>CONTRADICTIONS</b><small>Red trail · {contradictVisited}/3 explored</small></div>
 
-        <div className={`bridge ${bridgeBroken ? "broken" : ""}`}>
-          <span className="rope top" />
-          <span className="rope bottom" />
-          {Array.from({ length: 9 }).map((_, index) => (
-            <i key={index} style={{ "--plank": index } as React.CSSProperties} />
-          ))}
-        </div>
-
-        <div className="ground ground-back" />
-        <div className="ground ground-front" />
-        <div className="river" />
-        <div className="mist" />
-
-        {phase === "explore" &&
-          ideas.map((idea) => {
-            const found = discovered.includes(idea.id);
-            const near = Math.abs(idea.x - playerX) < 7;
-            return (
-              <button
-                type="button"
-                className={`idea-object ${found ? "found" : ""} ${near ? "near" : ""}`}
-                style={{ left: `${idea.x}%` }}
-                key={idea.id}
-                onClick={() => {
-                  setPlayerX(idea.x);
-                  discoverIdea(idea.id);
-                }}
-                aria-label={`Inspect evidence: ${idea.label}`}
-              >
-                <span className="idea-orbit" />
-                <span className="idea-core">✦</span>
-                <strong>{idea.label}</strong>
-                {near && <small>Press E to examine</small>}
-              </button>
-            );
-          })}
-
-        {phase === "bias" && (
+        {evidence.map((item, index) => (
           <button
-            type="button"
-            className="bias-door"
-            onClick={enterDoor}
-            aria-label="Open the contradiction door"
+            key={item.id}
+            className={`evidence-node ${item.side} node-${index % 3 + 1} ${visited.includes(item.id) ? "visited" : ""}`}
+            onClick={() => explore(item)}
+            aria-label={`Explore ${item.title}`}
           >
-            <span className="door-light" />
-            <span className="door-frame">
-              <i />
-              <b>?</b>
-            </span>
-            <strong>THE UNSEEN PATH</strong>
-            <small>Open the door</small>
+            <span className="node-orb">{visited.includes(item.id) ? "✓" : item.side === "support" ? "◆" : "!"}</span>
+            <strong>{item.title}</strong><small>{item.source}</small><em>EXPLORE</em>
+          </button>
+        ))}
+
+        {doorUnlocked && !doorOpen && (
+          <button className="physical-door" onClick={() => setDoorOpen(true)}>
+            <span className="door-aura"/><span className="door-arch"><i/><b>↯</b></span>
+            <strong>THE CONTRADICTION DOOR</strong><small>Press to enter the evidence you have not explored</small>
           </button>
         )}
 
-        {phase === "contradiction" && (
-          <button
-            type="button"
-            className={`contradiction-object ${bridgeBroken ? "revealed" : ""}`}
-            onClick={() => {
-              setPlayerX(72);
-              setBridgeBroken(true);
-              setMessage(
-                "Contradiction discovered: three major customers may leave. Your path to certainty can no longer stay intact."
-              );
-            }}
-          >
-            <span>!</span>
-            <strong>Customer risk</strong>
-            <small>Press E to confront</small>
-          </button>
-        )}
-
-        <div
-          className={`traveler ${doorOpen ? "entering" : ""}`}
-          style={{ left: `${playerX}%` }}
-          aria-label="Your character"
-        >
-          <span className="traveler-shadow" />
-          <span className="cloak" />
-          <span className="head" />
-          <span className="satchel" />
-          <span className="foot left" />
-          <span className="foot right" />
+        <div className="observer">
+          <span className="observer-eye">◉</span>
+          <div><small>LEARNING OBSERVER</small><strong>{doorUnlocked ? "Pattern detected: confirmation seeking" : visited.length ? "Watching how you explore…" : "Choose either evidence path"}</strong></div>
+          <div className="balance"><i style={{width: `${visited.length ? supportVisited / visited.length * 100 : 50}%`}}/><span>Support {supportVisited}</span><span>Contradict {contradictVisited}</span></div>
         </div>
 
-        <div className="story-caption">
-          <span className="speaker">
-            {phase === "bias"
-              ? "The Lab"
-              : phase === "contradiction"
-                ? "Your journal"
-                : "Inner voice"}
-          </span>
-          <p>{message}</p>
-        </div>
-
-        {phase === "bias" && (
-          <div className="bias-reveal" role="dialog" aria-live="assertive">
-            <span className="warning-rune">◈</span>
-            <p>You have been walking in circles.</p>
-            <h1>Confirmation bias detected</h1>
-            <p className="bias-copy">
-              Every idea you explored supported the belief you already held.
-              The world became clearer—but your view became narrower.
-            </p>
-            <button type="button" onClick={enterDoor}>
-              Open the door to contradiction <span>→</span>
-            </button>
-          </div>
-        )}
-
-        {bridgeBroken && (
-          <div className="lesson-reveal" role="dialog">
-            <p>Contradiction does not destroy the idea.</p>
-            <h2>It changes the path to it.</h2>
-            <p>
-              The new evidence weakened confidence from <b>78%</b> to{" "}
-              <b>51%</b>. The mountain still exists, but certainty no longer
-              offers a straight bridge.
-            </p>
-            <button type="button" onClick={resetWorld}>
-              Begin a new expedition ↻
-            </button>
-          </div>
-        )}
+        {doorUnlocked && !doorOpen && <div className="bias-message"><small>COGNITIVE PATTERN DETECTED</small><h2>Your world is getting darker.</h2><p>You explored only information that supported the working conclusion. That pattern can create <b>confirmation bias</b>.</p><p>The contradiction door has appeared. Open it to test what you believe.</p></div>}
       </section>
 
-      <div className="controls-bar">
-        <div className="key-guide">
-          <span>
-            <kbd>A</kbd>
-            <kbd>D</kbd> Move
-          </span>
-          <span>
-            <kbd>E</kbd> Examine
-          </span>
-        </div>
-        <p>
-          Objective:{" "}
-          <strong>
-            {phase === "explore"
-              ? "Investigate the glowing ideas"
-              : phase === "bias"
-                ? "Open the unseen path"
-                : bridgeBroken
-                  ? "Reflect on what changed"
-                  : "Confront the contradiction"}
-          </strong>
-        </p>
-        <div className="mobile-controls">
-          <button
-            type="button"
-            aria-label="Move left"
-            onPointerDown={() => move(-1)}
-          >
-            ←
-          </button>
-          <button type="button" onClick={inspectNearby}>
-            Examine
-          </button>
-          <button
-            type="button"
-            aria-label="Move right"
-            onPointerDown={() => move(1)}
-          >
-            →
-          </button>
-        </div>
-      </div>
-
-      {!started && (
-        <div className="opening-screen">
-          <div className="opening-mark">◈</div>
-          <p>AI Reasoning Lab presents</p>
-          <h1>The Mountain of Certainty</h1>
-          <blockquote>
-            “A belief can look like a destination—until new evidence changes
-            the way there.”
-          </blockquote>
-          <div className="opening-actions">
-            <button type="button" onClick={() => setStarted(true)}>
-              Begin expedition
-            </button>
-            <button
-              className="secondary-action"
-              type="button"
-              onClick={() => setShowDemo(true)}
-            >
-              Watch narrated demo
-            </button>
-            <a
-              href="https://github.com/fa366193/ai-reasoning-lab"
-              target="_blank"
-              rel="noreferrer"
-            >
-              View source on GitHub ↗
-            </a>
+      {selected && (
+        <aside className={`learning-panel ${selected.side}`}>
+          <button className="close-panel" onClick={() => setSelected(null)} aria-label="Close learning panel">×</button>
+          <p className="kicker">{selected.source} · {selected.side === "support" ? "SUPPORTING SIGNAL" : "COUNTEREVIDENCE"}</p>
+          <h2>{selected.title}</h2>
+          <div className="visual-lesson">
+            <div className="big-stat"><b>{selected.stat}{selected.unit}</b><span>{selected.side === "support" ? "observed positive association" : "material challenge to the claim"}</span></div>
+            <div className="bar-chart" aria-label={`${selected.stat} percent result`}>
+              {[.42,.64,.53,.78,1].map((height, i) => <i key={i} style={{height: `${Math.max(18, selected.stat * height)}%`}}><span>{2019+i}</span></i>)}
+            </div>
           </div>
-          <small>Use A / D or the arrow keys to explore</small>
-        </div>
+          <h3>What this evidence tells us</h3>
+          <ul>{selected.points.map((point) => <li key={point}>{point}</li>)}</ul>
+          <div className="confidence-shift"><span>Working confidence</span><b>{confidence}%</b><i><em style={{width: `${confidence}%`}}/></i></div>
+          <button className="continue" onClick={() => setSelected(null)}>Return to the world</button>
+        </aside>
       )}
 
-      {showDemo && (
-        <div className="demo-overlay" role="dialog" aria-label="Narrated demo">
-          <div className="demo-player">
-            <button
-              className="close-help"
-              type="button"
-              onClick={() => setShowDemo(false)}
-              aria-label="Close demo"
-            >
-              ×
-            </button>
-            <p>Field recording · 01:24</p>
-            <h2>See the reasoning world in motion.</h2>
-            <video controls autoPlay playsInline>
-              <source
-                src="/ai-reasoning-lab-demo.mp4"
-                type="video/mp4"
-              />
-              Your browser does not support embedded video.
-            </video>
-          </div>
-        </div>
-      )}
-
-      {showHelp && (
-        <div className="help-overlay" role="dialog">
-          <div>
-            <button
-              className="close-help"
-              type="button"
-              onClick={() => setShowHelp(false)}
-              aria-label="Close help"
-            >
-              ×
-            </button>
-            <p>Field guide</p>
-            <h2>Learn by moving through an idea.</h2>
-            <ul>
-              <li>Move toward glowing evidence with A/D or arrow keys.</li>
-              <li>Press E when you are close enough to examine it.</li>
-              <li>Your path changes in response to what you choose to see.</li>
-            </ul>
-          </div>
-        </div>
-      )}
+      <footer className="world-controls">
+        <span><b>HOW TO EXPLORE</b> Select any glowing evidence object</span>
+        <span><i className="gold-dot"/> Support <i className="red-dot"/> Contradiction</span>
+        <span>{visited.length}/6 discoveries</span>
+      </footer>
     </main>
   );
 }
