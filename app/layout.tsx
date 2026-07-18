@@ -9,9 +9,9 @@ export async function generateMetadata(): Promise<Metadata> {
     requestHeaders.get("x-forwarded-proto") ??
     (host.startsWith("localhost") ? "http" : "https");
   const origin = `${protocol}://${host}`;
-  const title = "AI Reasoning Lab — Learn by experimenting";
+  const title = "AI Reasoning Lab — The Mountain of Certainty";
   const description =
-    "Change prompts, evidence, and instructions to see how AI conclusions and confidence evolve.";
+    "Explore a living world where ideas become landmarks, contradictions reshape the path, and your choices reveal hidden reasoning biases.";
 
   return {
     title,
